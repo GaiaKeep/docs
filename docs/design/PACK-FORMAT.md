@@ -706,9 +706,7 @@ departs from the plan below); §15.5 and §15.6 (tape) are not. Each item names 
   stopped growing, so the unsealed tail is bounded in time as well as size.
 - **Reads.** `readNow` and `enqueue` take locations: the engine passes `opaque` back (§15.4);
   `ContainerReader.read(Location)` is a single positioned read of 296 + length bytes and a verify.
-  Readers are cached per container (an open file handle each), least recently used first and closed
-  past `PackStore.Config.maxOpenReaders` (256, 0 uncapped), so the node's open read handles stay a
-  few hundred however many containers it has read or sealed.
+  Readers are cached per container (an open file handle each).
 - **Descriptor.** `capacityBytes` becomes the pack directory's measured free space refreshed at every
   rollover, not `getTotalSpace()` once at commission (OUT-15); `appendOnly` stays `NO`.
 - **`reclaim`.** Appends a TOMBSTONE (reason 2) and answers `LOGICAL_ONLY` until repack rewrites the
