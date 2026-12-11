@@ -386,7 +386,8 @@ staged, budgeted job (drive-seconds and WAN bytes), never inline.
   distinct indices. It refuses when they do not, as today. With tape counted, a block whose surviving
   shares are on tape is **recoverable, not lost**. The refusal therefore separates "no survivor"
   (refused) from "survivors on tape only". The second is allowed with a staged repair plan and its
-  drive-second estimate attached.
+  drive-second estimate attached. (Not built: MS6 leaves `declareLost` with tape survivors out, §12 —
+  as built a tape-only survivor is "not readable now" and never makes the loss safe, §2.1.)
 - **drain** moves each share to a free domain and keeps its index. **restore** (DEFAULT-POLICIES, decision
   M3) is unchanged: a restored site returns LOST and holds nothing the index forgot.
 - **Rebuilding a whole site (R5)** under `ec:2+1` reads `k` = 2 shares per lost share, about 1x of the
