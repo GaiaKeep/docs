@@ -119,7 +119,7 @@ campaigns (240 sites on one host; 72 sites across 8 bridged regions; 10^6-file i
 | E5.13 | 32 concurrent fetches | all verified; p99 latency | PLAN |
 | E5.14 | 1 GiB fetch | streamed with bounded memory | PLAN |
 | E5.15 | origin offline, DURABLE_ONLY | resolve reports DURABLE_ONLY; restore-through-read from a gateway | PLAN (Phase 5) |
-| E5.16 | the file repository actions bypass | direct `streamfile`/`getfile` to the origin the file repository without a grant must be refused | PLAN (FR-D1 authz) |
+| E5.16 | the file repository actions bypass | direct `streamfile`/`getfile` to the origin the file repository without a grant must be refused | PLAN (FR-D1 authz): open — direct `streamfile`/`getfile` read origin plaintext without a grant (any caller with mesh reach, bypassing the project/grant share surface); the live-tier guard of LIVE-TIER §13 refuses serving verbs on live-backed repositories only |
 
 ## E6 — Durability tier correctness
 | id | check | pass | status |
@@ -254,7 +254,7 @@ campaigns (240 sites on one host; 72 sites across 8 bridged regions; 10^6-file i
 | E12.7 | secrets in logs | grep logs for KEK/DEK/share/grant material | none | PLAN |
 | E12.8 | fuzz message params | malformed JSON/ids/sizes | no exceptions leak, statuses only | PLAN |
 | E12.9 | data-at-rest on holders | fragments are ciphertext (E6.8) — and the index journal/manifests encrypted at rest | PLAN (SC-28) |
-| E12.10 | the file repository direct access | origin the file repository refuses non-gfs callers | PLAN (FR-D1) |
+| E12.10 | the file repository direct access | origin the file repository refuses non-gfs callers | PLAN (FR-D1): open with E5.16 — no per-caller authorization on the origin the file repository's own actions yet; the live-tier guard of LIVE-TIER §13 covers live-backed repositories only |
 
 ## E13 — Performance and scale
 | id | metric | method | target / record | status |
@@ -383,7 +383,7 @@ the run):
 | LT-C5 | live node disk full / budget exhausted mid-realise; live root removed underneath; node clock skew | the realise fails cleanly or evicts by policy; I1, I5 hold | LOCAL (budget: the tenant's admission lowered below a 24 MiB realise, FAILED `quota` with its arithmetic in 3 s, x2; fill: the live root's own filesystem filled to 16.5 MB free, the 24 MiB realise FAILED retryable in 3 s (`the node gave the stream up (nospace)`), x4, `chaos-20261028-123536` PASS; I1 and I5 held after every cycle. The root removed underneath and clock skew are not injected yet: PLAN) |
 | LT-S1 | soak: 72 h, chaos every 2–4 h, live churn throughout | canary success ≥ 99.9 % of rounds outside injection windows; 0 spontaneous elections; 0 invariant violations; RSS and open-file counts flat | LOCAL mini-soak (58 min, chaos every 15-20 min, `chaos-20261028-112331`): 0 spontaneous elections, 0 violations in 14 invariant checks, RSS and open files flat; canary 34 of 35 rounds (a tape commit past 180 s): FAIL. The 72 h soak: PLAN |
 | LT-B1 | `livebench.py`: cold realise from disk and from tape at 1, 4, 8 flows, warm hit, cross-host | recorded with the build and configuration; regressions flagged by the bench gate | RUN 2026-10-28 on build 88f086d6, standing deployment, livea on cluster node 11, 4 GB in 8 files from the disk stores (on shared project storage), bytes SHA-384 verified: 1 flow 84.5 MB/s (47.3 s, twice), 4 flows 191.8 and 205.7 MB/s, a warm hit 0.41 s with nothing moved; 8 flows not driven (core_livetier_flows=4). Tape-sourced realise not measured (the disk copies were present). OPEN: the 4-flow rate is well under the node leg measured 2026-09-26 (733-1208 MB/s per flow); where it goes (the shared project storage read, the node's decrypt and write, the push) is not yet measured. `eval/results/HPC/live/livebench-lt-b1-88f086d6-20261028-134014.json` |
-| LT-E1 | `standing_live_check.py` a–i end to end on the standing deployment | all PASS (f2 once a second tenant-admin has been bound 7 days) | RUN 2026-10-28 on build 88f086d6 (livea re-added with the file repository guard fix): 14 PASS, 0 FAIL, f2 SKIP (its approver smoke-approver was enrolled 2026-10-28T15:23Z: usable from 2026-11-04), in 1820 s, including i (siteb down during a realise: DONE, canary green, core healthy again). `eval/results/HPC/live/live-check-20261028-130325.json` |
+| LT-E1 | `standing_live_check.py` a–i end to end on the standing deployment | all PASS (f2 once a second tenant-admin has been bound 7 days) | RUN 2026-10-28 on build 88f086d6 (livea re-added with the file repository guard fix — LIVE-TIER §13's live-tier guard: a live-backed repository refuses the serving, writing, deleting and syncing verbs (`getfile`, `streamfile`, `putfiles`, `removefile`, `putfilesremote`, `clearrepo` and the sync verbs), it adds no grant check to origin repositories, so E5.16/E12.10 (FR-D1) stay open): 14 PASS, 0 FAIL, f2 SKIP (its approver smoke-approver was enrolled 2026-10-28T15:23Z: usable from 2026-11-04), in 1820 s, including i (siteb down during a realise: DONE, canary green, core healthy again). `eval/results/HPC/live/live-check-20261028-130325.json` |
 
 **LT-M1 as built (2026-10-28).** A seed determines its operations exactly; they name no version, row or job but
 small integers resolved against the model when they run, so any sub-list is itself a sequence: a failure is written
