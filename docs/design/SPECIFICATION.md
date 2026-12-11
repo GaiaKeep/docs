@@ -1945,12 +1945,18 @@ A consent withdrawal must reach the index, and the index is not uniform:
   89.9 M documents — the same structural defect that refuted D2, at 10⁵× the blast radius.
 
 The resolution is not to make the `.npz` shreddable. It is that **derived artifacts are redacted by
-invalidate-and-recompute, not by key destruction** — which is legal only because the recipe is
-retained (jobs 219233/219234, `p6_promote.py`, lexicon v5.3, `knn_exact96` by exhaustive search over
-the BioClinical-ModernBERT-large vectors). This is Entail's Derivation concept doing real work: the
-186.8 GB is a cache of a computation, its `residency: ABSENT` is legal, and its correct response to
-a withdrawal is discard-and-rebuild. **The surface that must actually be crypto-shreddable is
-11.24 GB, not 198 GB.**
+invalidate-and-recompute, not by row-level key destruction** — which is legal only because the recipe
+is retained (jobs 219233/219234, `p6_promote.py`, lexicon v5.3, `knn_exact96` by exhaustive search
+over the BioClinical-ModernBERT-large vectors). This is Entail's Derivation concept doing real work:
+the 186.8 GB is a cache of a computation, its `residency: ABSENT` is legal, and its correct response
+to a withdrawal is discard-and-rebuild. On WORM a superseded copy's bytes are not erasable, so
+**discard is itself a §11.1 forget at the only granularity an `.npz` has, the whole object: the
+superseded artifacts' `K_obj`s are destroyed through the `redaction.shred` destroy path (§12.4), and
+the rebuild seals the recomputed artifacts under fresh keys** — a discard that destroyed no key
+would leave the withdrawn document's rows, and its entry in `doc_ids_e8_order.txt` (§19.3),
+sealed-but-decryptable under a live key for the life of the medium. **The surface that must actually
+be row-selectively crypto-shreddable is 11.24 GB, not 198 GB; the derived 186.8 GB is destroyed
+whole-object at discard and rebuilt from the redacted ledgers.**
 
 ### 19.5 What this adds to §16, and what is not yet answered
 
