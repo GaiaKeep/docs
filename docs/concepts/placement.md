@@ -80,6 +80,15 @@ test can show that.
     node-local storage, so point `store_dir` at node-local storage. If a probe run there comes back
     inconsistent, those nodes are refused durable copies, and placement logs why.
 
+    Speed is not the whole cost. Placement judges failure domains by the site ids the nodes declare,
+    and no measurement identifies the filesystem a store sits on. With this default every site's
+    store is a directory on that one export, so the durable copies of an object count as distinct
+    failure domains that share one filesystem: one export failure destroys them together, with the
+    cores' own journals under the same root, while the index keeps reporting the survivability that
+    the distinct-domain count promised. Nothing today refuses a second durable copy on an export
+    another store holds. The owner's attestation is what makes the copies durable; it does not make
+    them distinct.
+
 ## Where placement is heading
 
 **Decided in part, not built.** The owner answered A1–A4 and A8 on 2026-10-02: record the basis of every
