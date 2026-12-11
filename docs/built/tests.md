@@ -22,9 +22,10 @@ GitHub Actions is not used ([Running the tests](harnesses.md#continuous-integrat
 | Transport defaults check | green |
 | Release jar build and publish | published |
 
-**Flaky-test policy.** A test that fails is re-run up to twice. A test that passes only on a re-run
-is listed by name in the run summary as flaky, so it is never hidden; one that fails all three times
-fails the build. The run for `8461e1a` had **no flaky tests**.
+**Flaky-test policy.** A test that fails is re-run up to twice to classify the failure. A test that
+passes only on a re-run is listed by name in the run summary as flaky, so it is never hidden — and it
+fails the build like one that fails all three times: a build is green only when every test passed on
+its first run, so no flake is published or promoted. The run for `8461e1a` had **no flaky tests**.
 
 ## The core suite by area
 

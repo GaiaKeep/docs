@@ -85,7 +85,7 @@ step is skipped only when one it needs failed, so one run reports everything:
 
 | Step | What it checks |
 |---|---|
-| `core` | the module, engine, integration-matrix and conformance suite, including the live tier's model-based test at its CI size (24 seeds × 100 steps); a failing test is re-run up to twice, and one that passes only on a re-run is listed as flaky |
+| `core` | the module, engine, integration-matrix and conformance suite, including the live tier's model-based test at its CI size (24 seeds × 100 steps); a failing test is re-run up to twice only to classify it — one that passes only on a re-run is listed as flaky and fails the run, so green means every test passed on its first run |
 | `install`, `javaclient`, `pyclient` | the Java and Python clients against the core, each with the other's interop required |
 | `lint` | the wire-contract lint |
 | `evaltests` | every evaluation-tooling test, including the chaos stage's planner, judges and invariant checks, and the real-core ones against three real core peers |
