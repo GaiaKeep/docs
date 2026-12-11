@@ -1149,6 +1149,31 @@ Strings: ~3.5× heap saving on every record below.
       long   marked_xorbs, candidate_xorbs, swept_xorbs, reclaimed_bytes, blocked_by_lock;
       List<String> sweep_sigs;
 
+**Terminal records leave the heap; completion is not retirement.** As specified, the verbs above
+only close `ActivationRec` (states `EXPIRED`/`FAILED`) and `GcEpochRec` (phases `DONE`/`ABORTED`)
+and nothing removes them, so heap growth would be O(activation and GC-epoch history) — O(epochs ×
+root set) once each `GcEpochRec`'s frozen `roots` list is counted — and the bound in *Structures*
+would be false. Release is driven only by already-journaled events, never a wall clock, so every
+replica sheds the same records at the same sequence number:
+
+- An `ActivationRec` roots nothing once terminal (`GC and redaction` roots only
+  PLANNING/QUEUED/THAWING/PARTIAL/READY), so the lineage's next `gc.epoch.done` releases every
+  `EXPIRED`/`FAILED` record. Until then `activationstatus` still answers, so a polling client
+  observes the terminal state; afterwards the `job_id` is unknown, as S3 restore status is after
+  expiry. A terminal record's residency is therefore bounded by one epoch cadence, and a
+  manifest-sized batch run is a specified peak, not history. The job's durable output is already
+  off-heap: `plan_cid`/`undeliverable_cid` are cnodes, delivery is attested by the consumed-set
+  receipt and derived extracts, budget accounting by the ledger.
+- A `GcEpochRec` freezes `sweep_sigs` — the dated quorum attestation of the one irreversible act,
+  which must survive the record — into a cnode at `DONE`/`ABORTED`, as `ExtractCert` and
+  `VersionRoot` hold their quorum sigs, and is released from the heap when the second subsequent
+  epoch reaches `DONE`: the two-epoch rule is the last reader of a completed epoch's live set, the
+  Bloom live sets are cnodes, and the journaled `gc.epoch.sweep`/`gc.epoch.done` entries carry the
+  digests and counts the attestation covers.
+
+What stays in heap is O(live records); history costs cnodes and journal entries. Journal, index
+and wire formats are unchanged: the release is a heap-side act on existing records and verbs.
+
     RedactionRec                        // the only irreversible act besides sweep
       String lineage, rdom;  long ordered_seq, executed_seq;
       String authority, approver_set;   // e.g. "IRB-2026-001"; institutional quorum, not the index quorum
