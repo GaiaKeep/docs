@@ -577,7 +577,7 @@ Content addressing is lineage-keyed (`sid = HMAC(K_mac, chunk)`, `xid = HMAC(K_m
 
 A citation is `gfs:1c:<cut_id>#<fset_id>`, where `fset_id = sha256(canonical(cert minus sigs))` over a closed, versioned, deterministic selector plus the resolved enumeration root.
 
-**This is the RDA Working Group on Data Citation recommendation (Rauber, Asmi, van Uytvanck, Pröll, 2015), implemented.** Version and timestamp the data, persist and normalise the query, hash the query, hash the sorted result set, mint a PID over the pair, verify by hash comparison rather than by re-execution. It is a decade-old published standard in exactly this domain, it is implemented in several research repositories, and three of the four prior designs claimed it as novel. Entail's additions over RDA are three and are small: quorum notarisation instead of a repository's word, custodians who independently re-materialise and recompute the root before signing, and the salted redactable root.
+**This is the RDA Working Group on Data Citation recommendation (Rauber, Asmi, van Uytvanck, Pröll, 2015), implemented.** Version and timestamp the data, persist and normalise the query, hash the query, hash the sorted result set, mint a PID over the pair, verify by hash comparison rather than by re-execution. It is a decade-old published standard in exactly this domain, it is implemented in several research repositories, and three of the four prior designs claimed it as novel. Entail's additions over RDA are three and are small: notarisation of the commit by the fabric instead of a repository's word — per §13's Defer, until the deferred commit quorum is built the cert carries only the epoch-fenced single writer's signature set and is **not** third-party-verifiable —, custodians who independently re-materialise and recompute the root before signing, and the salted redactable root.
 
 Per-file version ids are insufficient because the reproducible unit is the *set*: they let you re-fetch a file and never let you re-derive which files the cohort contained, nor check the set for completeness.
 
@@ -608,7 +608,7 @@ Reproducibility of redacted content is permanently and visibly broken. That is t
 ### 7.1 What a third party checks
 
 1. **Recompute the frozen set.** From `(cut, selector, enumeration)` — all in the record — recompute `fset_id` and `root_pub`. The cohort is proven to be what the record says without trusting the record.
-2. **Check the cut.** Every component `VersionRoot` carries an epoch-fenced quorum certificate; `vid == HMAC(K_mid, canonical(root))` is recomputed, not trusted; `cd == merkle(runs[])`.
+2. **Check the cut.** Every component `VersionRoot` carries an epoch-fenced certificate issued under the fenced single writer; per §13's Defer, until the commit quorum exists it is **not** third-party-verifiable; `vid == HMAC(K_mid, canonical(root))` is recomputed, not trusted; `cd == merkle(runs[])`.
 3. **Check what was delivered, not what was permitted.** `consumed_set_root` is a Merkle root over the leaves actually handed to the token, extended incrementally and checkpointed on each frame boundary. Partial delivery produces a **derived frozen set**, not a caveat — an agent that trained on 970,000 of 1,000,000 files cites the 970,000.
 4. **Check the receipt's inclusion** against a per-epoch Merkle tree head, cross-signed by ≥3 independent institutions, published off-fabric, with the root sealed to WORM.
 5. **Check the holders independently.** Each holder signs one per-epoch tree head over everything it served; the receipt carries inclusion proofs covering ≥k fragments per xorb. Serving is corroborated by parties who cannot decrypt what they served and have no incentive aligned with the reader. **Prior art: Storj's signed bandwidth orders, in production, with the same erasure coding and the same blindness; ISO/IEC 13888 non-repudiation-of-receipt; proofs of retrievability (Juels–Kaliski 2007, Ateniese 2007).** The narrow claim that survives is the aggregation: a receipt is valid iff independently WORM-committed per-epoch holder heads cover ≥k shares of every xorb, at O(1) signatures per holder per epoch rather than O(k × xorbs) per lease. A residency-served read is covered by a two-hop chain — the staging locus signs a stage attestation naming the residency, which chains to the holder attestations gathered by the lease that created it. Without that, warm-set reuse, the fabric's most common and most valuable case, would be the one case with no corroboration.
@@ -718,7 +718,9 @@ Disjoint branches are detected by Bloom intersection, O(1) per pair. A same-`rel
 
 ```
 -- at publication:
-citation = "gfs:1c:<C>#e9c14b0a3f7d…"   with index_seq, term, counts, root_pub, 7/9+5/7 signers
+citation = "gfs:1c:<C>#e9c14b0a3f7d…"   with index_seq, term, counts, root_pub
+                                          -- 7/9+5/7 signers not advertised: per §13's Defer, until the commit
+                                          -- quorum exists the signature set is not third-party-verifiable
 
 -- eight months later:
 resolve_citation(citation)   -> { cert, redaction_chain_head, index_seq, staleness_bound,
