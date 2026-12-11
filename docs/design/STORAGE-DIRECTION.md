@@ -1337,7 +1337,10 @@ WORM. This must be right before any bytes are written.
     activation.open | activation.progress (batched, carries a cursor) | activation.extend | activation.close
     gc.epoch.open | gc.epoch.marked | gc.epoch.sweep | gc.epoch.done
     redaction.order  {lin, rdom, authority, approver_sigs[]}
-    redaction.shred  {lin, rdom, key_handle, files, bytes}                        key handle, NEVER key material
+    redaction.shred  {lin, rdom, key_handles[], files, bytes}                     object key handles of the consent-unit destroy-together set, NEVER key material
+                     // 2026-09-19: was `{lin, rdom, key_handle, …}` — one `K_rdom` handle. The shred
+                     // store became the per-object `keys` table, so the entry names the consent unit's
+                     // destroyed object-key handles; a domain key no longer exists to handle.
     key.rotate       {lin, key_epoch, session_id_range}
 
 `xorb.place` replaces today's per-object `object.create` / `object.manifest` / `object.frags` — one
@@ -1472,7 +1475,10 @@ data-availability statement:
     root_pub = binary Merkle root over leaf_i in canonical rel order
     root_int = binary Merkle root over (rel_i, span_root_i, size_i)   -- keyed, binds chunk layout
 
-`leaf_salt_i` is stored in `ExtractEnum` and is encrypted under the file's redaction-domain key.
+`leaf_salt_i` is stored in `ExtractEnum` and is encrypted under the file's own key `K_obj`
+*(2026-09-19: was "the file's redaction-domain key"; `K_rdom` is retired and the `keys` table —
+wrapped `K_obj` plus the consent-unit destroy-together index — is the only content-key store, so the
+salt lives and dies with its object key inside that destroy-together set)*.
 Three properties fall out of the salt that no unsalted digest can have: (a) the published root is
 not a **confirmation oracle** — a plaintext digest of a short clinical note with a known template is
 guessable, and the unsalted form lets anyone holding the paper prove a specific note is in the
