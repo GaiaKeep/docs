@@ -431,6 +431,12 @@ FRAGMENT TRAILER              one per seal; LENGTH IS A CONSTANT — every field
           aad = volume_id ‖ ordinal ‖ code_epoch):
         { stripe_id, fragment_i, k, m, code_epoch, coding_id, j, class,
           class ∈ {DATA, MANIFEST, JOURNAL, PARITY},   // PARITY added 2026-09-19, §18.3
+          ver u8, key_epoch u16,                    // the write's GFSX container version and the key
+                                                    // epoch at origin: ONE per seal, because every xorb
+                                                    // of a fragment is encrypted in the same origin
+                                                    // session. Moved out of the cleartext preamble per
+                                                    // D-2 (§12.2); readable only under K_idx(v), as the
+                                                    // sealed half always was.
           leaf_root, leaf_hashes[12288],            // 393 KB; makes `prove` a single-leaf read
           xorbs[1344] { xid 16 B, parcel_ordinal u16, offset u32, len u32, pad → 32 B },
                                                     // 43,008 B; 84 GiB payload / 64 MiB = 1344 EXACTLY;
@@ -997,7 +1003,9 @@ These are **normative corrections to `STORAGE-DIRECTION.md`**, not observations.
 
 **D-2. The GFSX cleartext preamble discloses content-derived structure.** `[ "GFSX" | ver | key_epoch | iv_base | ehdr_len ]` is in the clear by construction, ~16 times per parcel, ~6.7 × 10⁶ parcels. `ehdr_len` is a linear function of the chunk count and therefore a content-class fingerprint; `iv_base`'s session field clusters and orders xorbs across cartridges and across sites with no key at all; `key_epoch` makes rotation history readable.
 
-> **Required:** pad the encrypted header to a fixed quantum so its length carries no bits; derive the IV (`HKDF(K_meta, volume_id ‖ ordinal ‖ offset)`) rather than storing it; move `ver` and `key_epoch` into the sealed fragment trailer.
+> **Required:** pad the encrypted header to a fixed quantum so its length carries no bits; derive the IV rather than storing it *(2026-12-11: the original prescription, `HKDF(K_meta, volume_id ‖ ordinal ‖ offset)`, is struck — §18.7 M3 and §20.1 find it unimplementable: `volume_id` and `ordinal` are assigned by `seal()` at the site after despool while encryption happens at origin before spooling, and one ciphertext lands at three `(volume, ordinal)` pairs; §20.2 replaces it)*; move `ver` and `key_epoch` into the sealed fragment trailer.
+>
+> **CLOSED IN PARTS 2026-12-11 — parts (i) and (ii) were decided after this record was written, part (iii) is this change.** (i) `ehdr_len`: closed by construction — the §18.4 format writes the encrypted header at a fixed length (`ehdr_len-FIXED`), so its length carries no bits; size-bearing fields *inside* the header stay gated by §18.7 M5. (ii) `iv_base`: closed — the decided preamble no longer carries it: every GCM IV is composed at origin from quantities the writer owns before the first byte leaves, bound to the content, and never stored (`io.cresco.gfs.crypto.SegmentCipher`, §20.2, proof `eval/sim/IvDiscipline.java` 14/14; since OUT-56, 2026-10-15, a GCM IV composed anywhere else fails the build), so the keyless session field does not exist on media to cluster or order xorbs across cartridges or sites; the `K_meta` head-IV derivation remains §18.7 M3/§20.5's recorded open item, and the construction that fills it must keep this field gone. (iii) `ver` and `key_epoch`: closed **by this change** — both move into the fragment trailer's sealed half (§7.1), one per seal; the cleartext preamble is now the magic and the constant length, so a keyless scan of a cartridge reads no rotation history and correlates nothing (§12.6 row 1 unchanged). The §17 **[D-2]** item stays open until the §18.7 M4 commissioning dump asserts the constant preamble on media.
 
 **D-3. `ExtractEnum` protects only `leaf_salt`.** Entries are `{ rel, size, sha256, rdom, leaf_salt, spans[] }` and only the salt is under the redaction-domain key. `rel` is often MRN-derived; `sha256` is the *unsalted plaintext digest*, a pure confirmation oracle for any templated clinical text; `rdom` is the subject label. A cite-class extract is precisely the object designed to persist for a decade.
 
@@ -1093,6 +1101,7 @@ This is the only *generative* rule in the document: it decides questions nobody 
 |---|---|---|
 | Parcel head | magic, parcel ordinal, flags, crc32 | write order within the volume — inherent to append-only media |
 | Parcel body | ciphertext ‖ CSPRNG padding | none; every parcel is exactly 1 GiB |
+| Xorb preamble | magic "GFSX" and the constant encrypted-header length (*2026-12-11: D-2 §12.2 closed — `ver` and `key_epoch` sealed in the fragment trailer §7.1, `iv_base` deleted §20*) | **zero** — a keyless magic-scan of any cartridge finds a constant; no session, no rotation history, no content-class fingerprint |
 | Fragment trailer | magic, ordinal, crc32 (cleartext); everything else sealed under `K_idx(v)` | count of fragments — **and nothing more, because the trailer's length is a constant (§7.1, §18.3). Had `obj_ords` been written as a variable-length set, trailer length would have become a cleartext function of the fragment's object count, readable with a drive and no key: D-2's `ehdr_len` defect reintroduced at a new site, permanently.** |
 | Index checkpoint | magic, ordinal, crc32 (cleartext); everything else sealed | count of checkpoints, and — because checkpoints are cumulative and every entry is fixed-length — the count of fragments written before each one, which the row above already books. **Unpadded and variable-length it would have carried the whole cartridge's object count, measurable with a ruler; this is the structure where that defect is worst, and §18.3 closes it by construction rather than by a padding rule.** |
 | **Bareos volume label** | `VolumeName` (random), `PoolName` (class ordinal), `MediaType`, `HostName` (opaque site token), `LabelProg`/version, **label timestamp** | the volume's own commissioning day |
@@ -1333,7 +1342,7 @@ A binding conforms iff every item holds. Items marked **[LINT]** are automated a
 **Cryptography**
 
 - [ ] **[D-1]** **[LINT]** The in-xorb chunk table is sharded **by object**, each row-group encrypted under that object's `K_obj`, with only the group count and fixed-quantum group extents under `K_meta`; `sids[n]` is absent from the wire format; `obj_ids[n]` is inside the row-group, never under `K_meta`; **no field under `K_meta` is a function of any object's true length** — group extents are padded to a declared fixed quantum, so neither `lens[n]` nor an offset difference is invertible to an object size. *(Rewritten 2026-09-19 — the previous item was UNSATISFIABLE because it named `rdom` and `K_rdom`. The successor id scheme is now chosen, §18.4, so the item is writable. Removing `sid` narrows D-1 from an equality oracle to a size fingerprint; it does not retire it, and the padding half is blocking — §18.7 M5.)*
-- [ ] **[D-2]** The xorb preamble is fixed-length; the IV is derived, not stored; `key_epoch` is sealed.
+- [ ] **[D-2]** The xorb preamble is fixed-length; the IV is derived, not stored; `ver` and `key_epoch` are sealed. *(2026-12-11: decided in the format — §12.2 D-2 closure, §18.4, §7.1; open until the §18.7 M4 commissioning dump asserts it on media.)*
 - [ ] **[D-3]** `ExtractEnum` entry bodies are encrypted under the file's own key; no unsalted plaintext digest exists anywhere; the WORM write path refuses any record containing `rel`, an unsalted digest, a consent-unit identifier **or a content-derived object identifier**. *(restated 2026-09-19)*
 - ~~[ ] The `dedup` table is partitioned by rdom.~~ **RETIRED 2026-09-19** — there is no `dedup` table (`eval/results/ckpt_dedup_results.json`) and no `rdom`.
 - ~~[ ] **No federation-wide table is keyed by a content-derived CHUNK id (`sid`).** … (`xid`-keyed structures such as `place` are unaffected: `xid` names a xorb, not a chunk, and is a binding, not a dedup key.)~~ **UNSOUND AS WRITTEN, REPLACED 2026-09-19 (§18.4).** The parenthetical exempted `xid` on a property `xid` did not have: `xid = HMAC(K_mac, sid₀ ‖ … ‖ sid_{n−1})` was a keyed hash of a sequence of keyed hashes of plaintext, so `place` — 65.6 M immutable federation-wide rows sharded by `xid` prefix — was precisely the structure the rule forbade, and a reviewer grepping as instructed would have found nothing and certified the design conformant. Replaced by:
@@ -1551,7 +1560,7 @@ per-chunk AEAD `aad = lineage|xid|i` already binds chunk *i* to position *i* of 
 Nothing requires a chunk to have a name.
 
 ```
-[ "GFSX" | ver u8 | key_epoch u16 | ehdr_len-FIXED ]                    cleartext preamble (D-2)
+[ "GFSX" | ehdr_len-FIXED ]                                             cleartext preamble (D-2; ver, key_epoch sealed in the fragment trailer, §7.1)
 [ GCM(K_meta, iv, aad = lineage|xid|"h")        -- iv derivation OPEN, §18.7 M3
     { n, group_count, group_extents[] }         ]                       navigable index only
 [ per object, GCM(K_obj, …) { offs[], lens[], obj_id } ]                row-group, per D-1

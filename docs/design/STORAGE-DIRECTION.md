@@ -1292,6 +1292,14 @@ touch a small mutable row, never an immutable 300 KB chunk index. This is the on
 > fragments are named by the 56-byte locator formed at `seal`, never by a content-derived id. The
 > xorb remains the packing and transfer unit; it is not the coded object. `xorb.place` remains one
 > journal entry per xorb but no longer implies one coded object per 64 MB.
+>
+> **(c) The cleartext preamble, 2026-12-11 — SPECIFICATION.md §12.2 D-2 closed.** `iv_base` is deleted:
+> every GCM IV is composed at origin from quantities the writer owns before the first byte leaves and
+> is never stored (SPECIFICATION.md §20; the head IV's derivation remains §18.7 M3's open item and
+> must not bring the field back), `ver` and `key_epoch` move into the sealed fragment trailer
+> (SPECIFICATION.md §7.1), and the encrypted header is written at a fixed length. The decided
+> preamble is `[ "GFSX" | ehdr_len-FIXED ]`; the block above is the retired form, kept verbatim —
+> building to it puts the D-2 disclosures back on unerasable media.
 
 Two deliberate departures from the winning design, both load-bearing:
 
