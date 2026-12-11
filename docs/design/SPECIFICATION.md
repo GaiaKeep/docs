@@ -400,7 +400,7 @@ The irreducible residual, declared rather than assumed absent, is in §13.2.
 
 ### 6.4 Two catalogues, and which is authoritative for what
 
-- **Ours** is authoritative for *extent*: which fragments exist, what stripe they belong to, what they contain, and where they belong. It is quorum-committed and replicated to all three sites.
+- **Ours** is authoritative for *extent*: which fragments exist, what stripe they belong to, what they contain, and where they belong. It is quorum-committed; the readable replica at each site is only that site's holding-domain shard (§8.8, §12.6(ii)).
 - **Bareos's** is authoritative for *position*: `VolFile`/`VolBlock`. It is per-site Postgres.
 
 Because `Maximum File Size = PARCEL_BYTES` makes `VolFile` monotone in `ordinal`, position is *derivable* from extent. Therefore **we can drive a restore with Bareos's catalogue empty**, by handing the Director a bootstrap record we generated ourselves. That is the structural point of the split: their catalogue is a cache, not an authority, and its loss costs a BSR regeneration rather than a 27-day plant-wide `bscan` campaign.
@@ -508,9 +508,10 @@ mandatory rewind is proportional to how far the read drove the head (90 s). `O_E
 
 **Registry survival is a stated precondition of row 1, not an assumption.** §7.1's anti-truncation
 defence cross-checks `checkpoint_seq` against the volume registry's high-water mark, and rebuild-from-
-media is the catalogue-loss case. §8.8 replicates the 6.7 MB `loc` ledger and the ~10³-row volume
-registry to every site as a quorum-committed file; if that survives, row 1 applies. If it does not,
-row 2 is the operational number and the MAC chain is the only remaining anti-truncation evidence.
+media is the catalogue-loss case. §8.8 quorum-commits the `loc` ledger and the volume registry and
+replicates to each site only its holding-domain shard; if the volume's own shard survives, row 1
+applies. If it does not, row 2 is the operational number and the MAC chain is the only remaining
+anti-truncation evidence.
 
 **The index read is not what these figures measure.** Transfer is 31.6 ms against a 265–355 s mount,
 and it stays under 1 % of the mount cycle up to ρ = 1.8 × 10⁶ residency units per fragment even under
@@ -559,8 +560,9 @@ Equally rejected: a **single fabric-wide, decade-lived index key**. Because it s
 > rate, ~5 parcels.** Because §3.1 fixes the parcel at exactly 1 GiB and §5.1 makes the parcel the
 > unit `append` accepts, the floor is `max(1 parcel, ceil(1.714 × 240 × I / 1 GiB))` and the in-fabric
 > index is no longer a single self-locating object. It therefore needs a **bootstrap root whose
-> locator is replicated with the 6.7 MB `loc` ledger** (§8.8 already quorum-commits that to every
-> site), or the recursion "you need an index to find the index" terminates on WORM. State the
+> locator is committed with the `loc` ledger** (§8.8 quorum-commits it; a site carries it only in
+> its holding-domain shard, never another domain's cells — §12.6(ii)), or the recursion "you need
+> an index to find the index" terminates on WORM. State the
 > batching policy with it: batching 240 indexes into one write lags cartridge finalisation by up to a
 > `seal_deadline`, and that lag is the exposure on the structure that exists as insurance.
 
@@ -683,9 +685,9 @@ Conflating these produced the "10⁹-row table is the largest engineering item i
 
 > **The `chunk dedup : sid -> xid` row is RETIRED 2026-09-19** (`eval/results/ckpt_dedup_results.json`: real training checkpoints share 0 of 184,044 64 KiB weight blocks adjacent, 0 distant, 0 between the two weight copies inside one checkpoint, and 0 cross-run, with the cross-run control confirming the measurement discriminates). It was the ~10¹¹-row structure and it was the one that sat *above* the substrate — `eval/results/cdc_measure.json` gives 17,845–26,872 chunks per GB, i.e. 1.7–2.7 × 10¹⁰ chunks per PB, which is the number that made it unaffordable and which is now not needed. Replaced by per-object manifests, on the order of **10⁶ rows at 4.2 PB — a document estimate (`STORAGE-DIRECTION.md`, *What this deletes*), not a measurement** — inside what the index is already proven at. The table is now two rows plus the ~10³-row volume registry, and §8.8's point survives intact: the 10⁹-row blocker was a conflation of layers, and the largest of the three conflated tables has been **dissolved by measurement rather than solved by engineering**, which reads differently in the record and should be stated plainly.
 
-`loc` is the only table a generational migration writes. `place` never changes, so migration touches no manifest, no `VersionRoot`, no `ExtractCert`, no `ExtractEnum`, no receipt and no citation. That is the payoff of §2.2, and at 6.7 MB the storage ledger is a single quorum-committed file replicated to every site — which removes rebuild-from-media from the operational critical path entirely and leaves it as the archival-independence property it should be.
+`loc` is the only table a generational migration writes. `place` never changes, so migration touches no manifest, no `VersionRoot`, no `ExtractCert`, no `ExtractEnum`, no receipt and no citation. That is the payoff of §2.2. The storage ledger is quorum-committed **and sharded by holding domain** *(2026-12-11: was "a single quorum-committed file replicated to every site", which handed every holding site the complete fragment-to-site placement map and contradicted the §12.6(ii) Required)*: the readable replica at each site carries only its own domain's cells — the rows its scheduler, inventory, zero-mount GC (§11.2) and local-band repair need — and a peer cell is fetched per need, at plan time, as a point read against the quorum's committed copy, never from a standing replica. The complete table (23,283 rows, ~6.7 MB) exists only there, which is what removes rebuild-from-media from the operational critical path entirely and leaves it as the archival-independence property it should be: a lost map is recomputed from the quorum commit, not from a sweep.
 
-Plus the ~10³-row **volume registry**: `volume_id -> { site, institution, media_class, latency_class, presence, append_ordinal, residual, health, seal_epoch, config_hash }`. Only this table changes when a cartridge is exported, shipped or re-shelved.
+Plus the ~10³-row **volume registry**: `volume_id -> { media_class, latency_class, presence, append_ordinal, residual, health, seal_epoch, config_hash }`, sharded by holding domain like `loc` — **the `volume_id -> (site, institution)` binding is not in the shared registry**: the `site` is the holding domain of the shard itself, and the `institution` binding is a row of each site's local scheduler, exactly as §12.6(ii) requires *(2026-12-11: was a replicated `site, institution` column, which put the binding federation-wide in the same section that forbids it — §4 refuses even a derived institution-targeting map and §10.5 refuses a bucketed one)*. Only this table changes when a cartridge is exported, shipped or re-shelved.
 
 **Presence is three-valued and includes off-site custody:** `PRESENT_VERIFIED` (barcode seen in an element this inventory epoch), `PRESENT_CLAIMED`, `EXPORTED{custodian, since}`. A shelved volume is never counted as an available copy for read planning nor as a missing copy for repair, and `plan()` refuses on `EXPORTED` while naming the custodian. A rebuild that silently omits off-site custody reports a smaller universe than exists, which is the worst possible error in a recovery path.
 
