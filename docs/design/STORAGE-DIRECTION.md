@@ -1328,7 +1328,14 @@ WORM. This must be right before any bytes are written.
                      // 2026-09-19: was `xorb.relocate {xid, site, vsn, tape_position, retain_until}`.
                      // Renamed and stripped of physical position per SPECIFICATION.md 2.2: no layer
                      // above the block plane records a position.
-    xorb.lease       {branch, xid_range_encoding, expires}
+    xorb.lease       {job_id, plan_cid, plan_digest, expires}                     O(1); no xid list
+                     // 2026-12-11: was `{branch, xid_range_encoding, expires}` — the explicit xid list.
+                     // xids are content-derived HMACs (the plan itself carries explicit per-wave xids[]),
+                     // so a "range encoding" compresses nothing: at 1.6×10^7 xorbs/PB a PB-scale activation
+                     // would journal a hundreds-of-MB payload that is fsynced, shipped to every index
+                     // replica and expanded by one apply(), against the O(1)-to-apply invariant above.
+                     // Per-xorb avail_until raises ride the batched activation.progress cursor per wave,
+                     // each batch bounded by the wave-size knob. See "Leases are monotone".
     xorb.redact      {lin, rdom, xids[]}                                          tombstone; repair must refuse
     extract.reserve  {eid, lin, v, retain_until, ttl}                             GC ROOT BEFORE enumeration
     extract.pin      {eid, cert_cid, root_pub, files, bytes, pin_bytes, retention, quorum[]}
@@ -1684,8 +1691,14 @@ set per poll is 50-100 ms of CPU at 10^6 files and ~1.6 s at 1 PB, on a path cli
 **Leases are monotone.** A staged xorb's `avail_until` is **raised** by an activation opening or
 extending and by nothing else; a close does nothing and expiry reclaims. A max recomputed over a
 mutable set is a lost update, and it needs a reverse `xid → jobs` index that is itself 10^7 mutable
-entries. The lease is journaled once per activation carrying an explicit (range-encoded) xid list,
-so `apply()` never has to dereference a plan object to expand it.
+entries. The journaled lease is O(1) and self-contained: `xorb.lease` carries the `ActivationPlan`'s
+`plan_cid` and digest plus `expires`, and `apply()` records the window without dereferencing the
+plan; per-xorb `avail_until` raises ride the batched `activation.progress` cursor as thaws commit,
+one monotone max per wave whose payload the wave-size knob bounds. No entry ever carries an
+activation-wide xid list: xids are content-derived HMACs, so a range encoding compresses nothing,
+and at 1.6×10^7 xorbs/PB a single entry would be a hundreds-of-MB payload fsynced, shipped to every
+index replica and expanded by one `apply()`. An extend re-raises staged xorbs through the same
+bounded batched path.
 
 **Version sharing makes activation monotonically cheaper.** Activating an extract of v137 while an
 extract of v136 is AVAILABLE thaws only the differing xorbs. At 1% churn that is ~100× fewer mounts
