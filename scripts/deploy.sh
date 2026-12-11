@@ -15,10 +15,27 @@ DRY=0
 [[ "${1:-}" == "--dry-run" ]] && DRY=1
 
 if [[ -n "${GH_TOKEN:-}" ]]; then
-  REMOTE="https://x-access-token:${GH_TOKEN}@github.com/GaiaKeep/docs.git"
+  REMOTE="https://github.com/GaiaKeep/docs.git"
 else
   REMOTE="origin"
 fi
+
+# git against REMOTE carrying the publish credentials. GH_TOKEN goes as an Authorization
+# header and the URL stays token-free: fetch and push echo the remote URL verbatim in their
+# fatal/error output (expired token, lost network, rejected push), and a URL-embedded token
+# was printed with it. The header form is the DGX CI's ci_git rule: the token is never in a
+# URL or a log. No interaction, as with the embedded credential: helpers reset, no askpass,
+# no prompt.
+remote_git() {
+  if [[ -n "${GH_TOKEN:-}" ]]; then
+    local hdr
+    hdr="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= git -c credential.helper= \
+      -c "http.https://github.com/.extraheader=$hdr" "$@"
+  else
+    git "$@"
+  fi
+}
 
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "deploy: commit or stash your changes first (the site is built from a committed tree)" >&2
@@ -60,7 +77,7 @@ fi
 echo "== publish $SRC to gh-pages"
 WT="$(mktemp -d)"
 trap 'git worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"' EXIT
-git fetch -q "$REMOTE" gh-pages
+remote_git fetch -q "$REMOTE" gh-pages
 git worktree add -q --detach "$WT" FETCH_HEAD
 # --checksum: compare contents, never size and time alone (2026-11-21: three rewritten pages came out the same size as
 # the published ones and the quick check left the old pages live)
@@ -73,5 +90,5 @@ if git diff --cached --quiet; then
 fi
 git -c user.name="$(git -C "$ROOT" config user.name)" -c user.email="$(git -C "$ROOT" config user.email)" \
   commit -q -m "Deploy $SRC (built by scripts/deploy.sh, no GitHub Actions)"
-git push -q "$REMOTE" HEAD:gh-pages
+remote_git push -q "$REMOTE" HEAD:gh-pages
 echo "published $SRC: https://gaiakeep.github.io/docs/ (live after Pages serves it, about a minute)"
