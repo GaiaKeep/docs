@@ -232,6 +232,32 @@ The metadata key (`K_meta`, catalogue nodes) becomes per domain: `K_meta = HKDF(
 Its IV discipline is still **open** (question S1, to be redone on this model before any media is
 written).
 
+### 8.1 Rotation and compromise response
+
+Since the lifecycle revision (LIFECYCLE.md, "Key scheme v2 for new domains") a new tenant domain
+defaults to **key scheme v2** (`lifecycle_domain_key_scheme`; a site pins v1, or runs with
+`core_api_deltas` off, to keep the derivation above): `K_dom`, the NONE wrap key and `K_bnd`
+derive from the domain's own random seed (`HKDF(seed, "gfs/dom/v2" ‖ domain_id)`, with siblings
+`gfs/wrap/v2` and `gfs/bnd/v2`), and the seed is journaled wrapped under a KEK derived from the
+tenant root (`HKDF(root, "gfs/kek/dseed/v2" ‖ domain_id)`). Key *values* above the block are
+otherwise permanent by design: `bid` binds a block to `K_dom`, so a key changes only through the
+§9 publish action. What rotates at each layer, and what a compromise of it means, is stated here
+rather than left to be discovered during an incident:
+
+| Layer | Rotation | Compromise of the key |
+|---|---|---|
+| Master wrapping KEK | `core.rotatemaster` rewraps every root not under the new kid, then the core identity and the metadata SYS key; root values never change (KEY-CUSTODY.md, "Rotate the master key") | Makes every root it wrapped suspect: respond as in the tenant-root row, under a new KEK |
+| v2 domain seed | Never rotated in place: a fresh seed exists only in a fresh domain, reached by the §9 publish action | Bounded to that domain's blocks: publish into a fresh v2 domain, then `core.destroykey` (`DESTROY_DOMAIN`) shreds the old seed (LIFECYCLE.md) |
+| v1 domain key | Same publish path; `DESTROY_DOMAIN` refuses a v1 domain (rule `legacy-derivation`) because its key is the root's, not its own | Same republish; until then the compromised key stays valid for the bytes already stored under it |
+| Tenant root | The value never rotates; only its wrap moves (KEK row). It is journaled only wrapped under the master KEK and is custodied t-of-n | The unbounded case, and the design says so: the root derives every v1 key and unwraps every v2 seed, so a leaked root reads the tenant's whole keyed archive. Response of record: publish the collections that must survive into fresh v2 domains of a successor tenant (§6.2 grants, `on_withdrawal: COPY` §6.3, or the §9 publish action), then destroy the compromised tenant (`core.destroykey` DESTROY_TENANT, which shreds the root and every seed). Recovery re-identifies and re-encrypts everything it saves; keeping the root un-leaked is the control that keeps this row theoretical |
+
+Recovery from *share loss* is not compromise response: the t-of-n escrow rebuilds a lost key
+("Recover a lost master key", KEY-CUSTODY.md), a path that assumes the key was never seen. This
+section is the tenant hierarchy's answer to the standard SPECIFICATION.md sets for derived keys
+("Derivation is what makes compartmentalisation and rotatability coexist"): compartmentalisation
+is the per-domain v2 seed; rotatability is publish-and-destroy at the domain, rewrap at the KEK,
+and a stated whole-tenant recovery at the root.
+
 ## 9. Changing a collection's mode
 
 A collection's domain is fixed at creation. Moving data between modes, for example releasing a
