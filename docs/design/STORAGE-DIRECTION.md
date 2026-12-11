@@ -1253,9 +1253,22 @@ touch a small mutable row, never an immutable 300 KB chunk index. This is the on
       root_pub, leaf_salt_cid, enum_cid, xorbset_cid, plan_cid
       codec, retention, quorum: { epoch, threshold, signers[], sigs[] }
 
-    ExtractEnum  "gfs-enum/1"    -- SELF-CONTAINED. Inlines the reconstruction recipe.
-      entries sorted by rel: { rel, size, sha256, rdom, leaf_salt, spans[] | span_root }
-      // Spans are INLINED here rather than referenced through the version tree. This is the fix for
+    ExtractEnum  "gfs-enum/2"    -- SELF-CONTAINED. Inlines the reconstruction recipe.
+      entries sorted by rel; the ONLY field outside a seal is
+        leaf_i = sha256( leaf_salt_i || rel_i || digest_i || size_i )
+      sealed body of entry i:  GCM(K_obj[i], iv = HKDF(K_obj[i], "enum" || H(entry body)),
+                                   aad = extract_id || leaf_i)
+        { rel, digest, size, rdom, leaf_salt, spans[] | span_root }
+      digest = HMAC(K_obj[i], sha256_plaintext_i)   -- keyed; no unsalted digest anywhere (D-3)
+      // The WORM write path refuses any enum record carrying a plain rel, an unsalted plaintext
+      // digest or an rdom identifier (SPECIFICATION.md §12.2 D-3's invariant, §17 [D-3]).
+      // 2026-09-19, D-3 CORRECTED -- applied to this format, not recorded as a plan: "gfs-enum/1"
+      // wrote { rel, size, sha256, rdom, leaf_salt, ... } with only the salt under the
+      // redaction-domain key, so the MRN-derived path, an unsalted plaintext digest (a pure
+      // confirmation oracle on templated clinical text) and the subject label persisted in the clear
+      // on decade-lived cite-class extracts. The body now dies with the file's own key (per-object
+      // keys, eval/results/ckpt_dedup_results.json); chunk AEAD still authenticates reconstruction.
+      // Spans are INLINED here (inside the entry seal) rather than referenced through the version tree. This is the fix for
       // "you keep the bytes and the xorb set and collect the map" -- the single worst-shaped failure
       // found in the exercise, undetectable at pin time and surfacing once, years later, at the
       // moment a citation is exercised. ~3 MB extra for a 10^4-file extract. Pay it.
@@ -1486,11 +1499,18 @@ data-availability statement:
 
 **Two roots** (graft, Delta-log), and the public one is **redactable** (graft, tape lens):
 
-    leaf_i   = sha256( leaf_salt_i || rel_i || sha256_plaintext_i || size_i )
+    leaf_i   = sha256( leaf_salt_i || rel_i || digest_i || size_i )
     root_pub = binary Merkle root over leaf_i in canonical rel order
     root_int = binary Merkle root over (rel_i, span_root_i, size_i)   -- keyed, binds chunk layout
 
-`leaf_salt_i` is stored in `ExtractEnum` and is encrypted under the file's own key `K_obj`
+`digest_i = HMAC(K_obj[i], sha256_plaintext_i)` -- keyed over the manifest's whole-file digest, so
+computable at mint time with no byte reads, and **no unsalted plaintext digest exists in the extract
+anywhere** (SPECIFICATION.md §12.2 D-3). `ExtractEnum` publishes `leaf_i` **only**: { rel, digest,
+size, rdom, `leaf_salt`, spans[] | span_root } is one sealed entry body under the file's own key, so
+a withdrawal destroys the MRN-derived path, the digest and the subject label with the key instead of
+leaving a membership oracle on a decade-lived cite-class extract. *(2026-09-19, D-3 CORRECTED in the
+format above, not recorded as a plan: the entry body was in the clear with only `leaf_salt` under
+the retired redaction-domain key.)*
 *(2026-09-19: was "the file's redaction-domain key"; `K_rdom` is retired and the `keys` table —
 wrapped `K_obj` plus the consent-unit destroy-together index — is the only content-key store, so the
 salt lives and dies with its object key inside that destroy-together set)*.
