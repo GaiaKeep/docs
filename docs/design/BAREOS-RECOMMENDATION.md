@@ -743,9 +743,18 @@ Each is a falsifiable statement. A **NO** on R-1, R-2 or R-8 re-opens the decisi
   and §4. The correction above was aimed only at `STORAGE-BINDINGS-DECISION.md` §3/§4 and missed that
   `SPECIFICATION.md` carries the same construct in its own normative SPI. Corrected there.
 - `STORAGE-BINDINGS-DECISION.md` **§8 row 15's `commission(barcode)`** is deleted with `gfs-mover`,
-  which leaves `SPECIFICATION.md` §5.4's **WORM-status-at-commissioning read unassigned**. Bareos
+  and with it the only process that performed the **WORM-status-at-commissioning read**, which
+  `SPECIFICATION.md` §5.4 requires to come from the medium, "never from a config file". Bareos
   commissioning is `label barcodes` and reads no WORM status; `gfs-probe`'s `MODE SENSE` makes the
-  read possible but nothing owns it.
+  read possible. **Assigned 2026-12-11: the commissioning procedure owns the read.** It is a
+  mandatory pre-label step: before `label barcodes` is run against a WORM cartridge, `gfs-probe`,
+  between jobs and with the drive idle and released, issues `MODE SENSE` against the loaded
+  cartridge and reads the WORM status from the medium; the pass/fail verdict and the medium
+  serial are recorded in the volume registry the commissioning run already writes; and a
+  cartridge that reports rewritable, or that cannot be probed at all, is quarantined
+  unlabelled instead of being labelled into the WORM tier. The label is what admits a cartridge
+  to the pool, so refusing the label refuses the tier, and every later `retire`/redaction
+  attestation of physical permanence stands on the medium's own status, not a media-type string.
 - **Citations into `SPECIFICATION.md` §5.5, §5.6 and §5.7 were phantoms** — that document's §5
   contains only §5.1–§5.4. All four such citations in this file are retargeted above (§2.3 + §15,
   §7.1, §6.1, §3.1/§3.2).
