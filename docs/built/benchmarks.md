@@ -69,12 +69,19 @@ node streams, where every file is verified and placed. Measured on the HPC test 
 
 !!! warning "Open: realise throughput"
     192–206 MB/s on 4 flows is **well below the storage-node leg** measured on 2026-09-26, 733–1,208 MB/s
-    per flow (see [Transport foundation](#transport-foundation-hpc)). Where the time goes (the read from
-    shared storage, the core's decryption, the push, the node's verify and write) is **not yet measured**.
+    per flow (see [Transport foundation](#transport-foundation-hpc)). Where the time goes is **measured
+    now** (E18 LT-B1 follow-up, 2026-10-29, on the validation deployment, the push's per-row sums logged in
+    `gfs/docs/LIVE-TIER.md`): at 1 flow 87 % of the push waited on reads. Read ahead, per-file MACs over
+    the recorded whole-file hash (GFS-LFM-2) and pieces lifted the 4-flow rate to 358–372 MB/s (8 flows
+    352–358, 16 flows regressed), and the remaining limit is measured too: the relay through the core's
+    leader. At 4 flows its site job ran the core at 3.5–5 of 8 CPUs with the broker at 2–4 (saturated),
+    while the live node used 1.4–2.9 of its 4. The node leg's 2.3–3.1 GB/s at 4 flows is
+    **not reachable through one leader**; the next step, the node pulling from the stores while the leader
+    authorises and records, waits on an owner decision to release per-block data keys to a live node.
 
-**Not measured yet:** 8 flows (the cores ran at the default cap of 4 flows), and a realise staged from tape
-(the disk copies were present). For context, publishing the 4 GB version took 51.8 s, and its commit, which
-waits for verified copies on the simulated tape libraries, took 32 minutes. Final-build runs: in progress.
+**Not measured yet:** a realise staged from tape (the disk copies were present). For context, publishing the
+4 GB version took 51.8 s, and its commit, which waits for verified copies on the simulated tape libraries,
+took 32 minutes. Final-build runs: in progress.
 
 ## Replication topology
 
