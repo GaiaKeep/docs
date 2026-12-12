@@ -112,6 +112,10 @@ Lineage {
   consent_unit: "subject" | "<field>"                 -- catalogue label; no key material
   tape_affinity: RETENTION | ACCESS                   -- resolves the cartridge-grouping conflict
   catalog_visibility: INDEX_READABLE | CUSTODIAN_ONLY
+  -- default CUSTODIAN_ONLY (STORAGE-DIRECTION Unresolved 8, adopted 2026-12-11; OPEN-QUESTIONS
+  -- S13): an index node holds K_meta for a lineage only when its catalogue serves that lineage
+  -- (its custodian institutions' index nodes). INDEX_READABLE opts the lineage's metadata into
+  -- the shared index (§4.1 records the catalogue latency and availability cost).
   materialisation_policy { allowed_loci[], allowed_jurisdictions[], require_attestation }
   provenance_policy { accepted_classes[], require_author_attestation }
   declared_splits[]                                    -- e.g. train/val/test; physically separated

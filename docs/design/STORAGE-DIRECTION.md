@@ -1181,6 +1181,8 @@ and wire formats are unchanged: the release is a heap-side act on existing recor
     RedactionRec                        // the only irreversible act besides sweep
       String lineage, rdom;  long ordered_seq, executed_seq;
       String authority, approver_set;   // e.g. "IRB-2026-001"; institutional quorum, not the index quorum
+      byte[] unit_digest;               // digest of the object-key rows the order's consent unit
+                                        // resolved to at approval; pins the approved blast radius
       long   files, bytes, xorbs_touched;
       List<String> sigs;                // dated, signed attestation; survives the data
 
@@ -1368,8 +1370,8 @@ WORM. This must be right before any bytes are written.
     extract.extend | extract.release
     activation.open | activation.progress (batched, carries a cursor) | activation.extend | activation.close
     gc.epoch.open | gc.epoch.marked | gc.epoch.sweep | gc.epoch.done
-    redaction.order  {lin, rdom, authority, approver_sigs[]}
-    redaction.shred  {lin, rdom, key_handles[], files, bytes}                     object key handles of the consent-unit destroy-together set, NEVER key material
+    redaction.order  {lin, rdom, authority, unit_digest, approver_sigs[]}         unit_digest binds the destroyed set
+    redaction.shred  {lin, rdom, unit_digest, key_handles[], files, bytes}        object key handles of the consent-unit destroy-together set, NEVER key material; refuse on unit_digest mismatch
                      // 2026-09-19: was `{lin, rdom, key_handle, …}` — one `K_rdom` handle. The shred
                      // store became the per-object `keys` table, so the entry names the consent unit's
                      // destroyed object-key handles; a domain key no longer exists to handle.
@@ -1851,9 +1853,13 @@ once, all verified rather than hypothetical:
 > exact-blast-radius claim below survives unchanged and is now *stronger*, because the blast radius
 > is the object rather than the domain.
 
-Redaction is then: `redaction.order` (institutional approver quorum, with the authority recorded)
-→ `redaction.shred`, which destroys the wrapped object-key rows for every object in the consent unit
-and compacts the key store. It takes
+Redaction is then: `redaction.order` (institutional approver quorum, with the authority recorded
+and a `unit_digest` bound over the object-key rows the consent unit resolves to at approval — the
+label is regroupable at any time, so the set an order destroys is pinned when the order is signed,
+not re-read at execution; the same binding on `digest(live_set_cid)` that `gc.epoch.sweep` already
+places on this system's other irreversible act). `redaction.shred` then destroys the wrapped
+object-key rows of that bound set, refusing on digest mismatch against the live resolution, and
+compacts the key store. It takes
 zero tape mounts, zero bytes moved, zero cartridges retired, zero manifest rewrites, and has
 **exactly the blast radius of the object** — on disk, on WORM, in every version and in
 every pinned extract, immediately, at the moment the order is applied. It is the only primitive
@@ -1879,7 +1885,8 @@ Supporting rules, all required:
 
 - **`xorb.redact` tombstone.** `derivedState` and `repairSweep` consult it and refuse to act. A
   **REDACTED** terminal state on the durability axis, distinct from LOST, carries a dated,
-  quorum-signed `RedactionRec` naming the authority, date, approver set and counts. That record
+  quorum-signed `RedactionRec` naming the authority, date, approver set, the `unit_digest` the
+  signed order pinned, and counts. That record
   survives the data. A 2036 reader must be able to tell an audited erasure from media loss, and a
   real breach must not be launderable as a redaction.
 - **Ordering.** Seal first, destroy later: the shred is applied and converged at the index before any
@@ -2025,8 +2032,16 @@ and encrypt 24,232 MB/s × 14; fragment push peak 577 MB/s; control-plane RPC p9
 8. **Metadata confidentiality.** Index nodes must hold `K_meta` to serve listing and search
    instantly, and that key reveals the full path tree and every chunk id for the lineage. Across 50
    independent institutions that is the cross-institution metadata disclosure the federation plan
-   objects to for data. A per-institution metadata trust domain, or a `catalog_visibility:
-   opaque | index-readable` knob, both have costs not worked out.
+   objects to for data. ~~A per-institution metadata trust domain, or a `catalog_visibility:
+   opaque | index-readable` knob, both have costs not worked out.~~
+   **Adopted 2026-12-11 — the knob already exists (`ENTAIL-AGENT-NATIVE-FS.md` §3.2); the default
+   is `CUSTODIAN_ONLY`:** an index node holds `K_meta` for a lineage only when its catalogue serves
+   that lineage — its custodian institutions' index nodes — which is the per-institution metadata
+   trust domain reached through the field the design already carries, with `K_meta` distribution
+   scoped to those nodes and no lineage's path tree or chunk ids federation-wide readable by
+   default. `INDEX_READABLE` is the explicit per-lineage opt-in into the shared index, at the cost
+   §4.1 there records (catalogue latency and availability). Logged as `OPEN-QUESTIONS.md` §8 S13;
+   the owner may overturn.
 9. ~~**Redaction domains must be declared at ingest.** `rdom_rule` is a per-lineage policy, and
    assigning a domain retroactively to already-written chunks is a re-encode. For a lineage whose
    consent structure is discovered later, the escape is `high_redaction` per-object keys, which
