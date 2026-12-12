@@ -728,8 +728,11 @@ Today `BlockStore` lists the directory twice and stats every file into a heap ma
 containers:
 
 - **The engine holds locations.** `RefIndex` records, per (block, site), the binding's `opaque`
-  location (a new `loc` delta, journaled with the placement it belongs to). The node needs no
-  per-extent state at startup at all.
+  location (a new `loc` delta, journaled with the placement it belongs to). Startup stats and lists
+  no extent: containers are listed and statted as files, the node's per-extent state is resident
+  caches replayed from the logs (the catalogue map, §15.9, about 48 bytes an extent, and the
+  retention floors), and a container is read only as a whole (an index read, or the recovery scan
+  of one a crash left open).
 - **The node catalogue is a cache.** For `locate(extentId)` and `x.reclaim(extentId)` without a
   location, the node keeps an append-only catalogue log `tag → location`, synced at each seal, and
   rebuilds it from container footers when it is missing (one index read per container: §8.2). For
@@ -1065,8 +1068,10 @@ What the numbers say:
   on a quieter machine; the ratio that does not depend on the load is fsyncs per seal, N against 1.
   Its startup listing and stat took 41 ms for 8,192 files (5 µs a file): at 10^9 extents (2×10^9
   files) that is about 2.8 hours and a 10^9-entry heap map, where a pack store lists about 10^6
-  containers per PB (about 5 s at the same rate) and holds no per-extent state. The 10^9 figure is an
-  extrapolation, not a measurement.
+  containers per PB (about 5 s at the same rate) and stats no extent at startup. Its resident
+  per-extent state (the catalogue map, §15.9: about 48 bytes an extent, about 48 GB of heap at 10^9
+  extents) is replayed from the log, rebuilt from container footers only when the log cannot be
+  trusted. The 10^9 figure is an extrapolation, not a measurement.
 
 ---
 
