@@ -971,7 +971,7 @@ These are **normative corrections to `STORAGE-DIRECTION.md`**, not observations.
 
 **D-1. The in-xorb chunk table is under `K_meta`, not under the shred key.** The wire format writes `GCM(K_meta, …){ n, sids[n], offs[n], lens[n], rdoms[n] }` onto the cartridge, and `K_meta = HKDF(K_L, "meta")` survives every shred. Three disclosures therefore survive the erasure they document: `sid` is a *keyed plaintext digest*, so every authorised reader of that lineage for the next thirty years holds a membership-confirmation oracle against subjects who already withdrew; `lens[n]` is the CDC boundary-spacing sequence, i.e. arithmetic check 16 preserved verbatim per chunk, forever, *inside* the parcel whose outer length we went to such trouble to fix; and `rdoms[n]` permanently records which blocks belonged to the subject who withdrew.
 
-> **Required (restated at object granularity, 2026-09-19):** shard the chunk table **by object** and encrypt each row-group under the object's own key `K_obj`, leaving only the group count and per-group offsets under `K_meta`. A shred then blanks its own rows. ~~Where a single table must remain for rebuild, store only blinded ids `sid' = HMAC(HKDF(K_obj, "id"), sid)` on media and keep `sid` solely in the erasable catalogue.~~ *(2026-09-19: the blinding construction is **retired with its subject** — §18.4 deletes `sid` outright, and blinding a field that does not exist is one fewer WORM-permanent construction to get right.)* The `rdoms[n]` column becomes `obj_ids[n]`, **and it moves inside the per-object row-group under `K_obj`; it never appears under `K_meta`.**
+> **Required (restated at object granularity, 2026-09-19):** shard the chunk table **by object** and encrypt each row-group under the object's own key `K_obj`, leaving only the group count and **fixed-quantum group offsets** under `K_meta` — every row-group is written into a fixed slot of constant extent `S` (§18.4), so neither an extent nor an offset difference is a function of any object's true length *(decided in the wire format, 2026-12-11 — this closes ledger #25; §18.7 M5 remains the verification gate)*. A shred then blanks its own rows. ~~Where a single table must remain for rebuild, store only blinded ids `sid' = HMAC(HKDF(K_obj, "id"), sid)` on media and keep `sid` solely in the erasable catalogue.~~ *(2026-09-19: the blinding construction is **retired with its subject** — §18.4 deletes `sid` outright, and blinding a field that does not exist is one fewer WORM-permanent construction to get right.)* The `rdoms[n]` column becomes `obj_ids[n]`, **and it moves inside the per-object row-group under `K_obj`; it never appears under `K_meta`.**
 >
 > **HOLE OPENED 2026-09-19, CLOSED 2026-09-19 — DECIDED IN §18.4.** `sid` is **deleted**: `sids[n]`
 > is removed from the xorb wire format and a chunk is addressed positionally as `(xid, i)`, which the
@@ -1344,6 +1344,7 @@ A binding conforms iff every item holds. Items marked **[LINT]** are automated a
 **Cryptography**
 
 - [ ] **[D-1]** **[LINT]** The in-xorb chunk table is sharded **by object**, each row-group encrypted under that object's `K_obj`, with only the group count and fixed-quantum group extents under `K_meta`; `sids[n]` is absent from the wire format; `obj_ids[n]` is inside the row-group, never under `K_meta`; **no field under `K_meta` is a function of any object's true length** — group extents are padded to a declared fixed quantum, so neither `lens[n]` nor an offset difference is invertible to an object size. *(Rewritten 2026-09-19 — the previous item was UNSATISFIABLE because it named `rdom` and `K_rdom`. The successor id scheme is now chosen, §18.4, so the item is writable. Removing `sid` narrows D-1 from an equality oracle to a size fingerprint; it does not retire it, and the padding half is blocking — §18.7 M5.)*
+- [ ] **[D-1]** **The M5 group-extent round-trip (§18.4).** The chunk-table writer and reader are exercised on one xorb built for two object sets equal in `group_count` and total chunk occupancy but different in per-object true length (one xorb-filling object versus many small ones at the same total): the navigable index under `K_meta` is byte-identical between the builds with `group_extents[]` the constant `S`, a `K_obj` reader recovers each set's exact `lens[]` from the padded slots, and the unpadded-writer control — extents equal to true row-group lengths — fails the identity assertion. *(added 2026-12-11 — the "tested" half of §18.7 M5, blocking, whose rule is now stated at §18.4.)*
 - [ ] **[D-2]** The xorb preamble is fixed-length; the IV is derived, not stored; `ver` and `key_epoch` are sealed. *(2026-12-11: decided in the format — §12.2 D-2 closure, §18.4, §7.1; open until the §18.7 M4 commissioning dump asserts it on media.)*
 - [ ] **[D-3]** `ExtractEnum` entry bodies are encrypted under the file's own key; no unsalted plaintext digest exists anywhere; the WORM write path refuses any record containing `rel`, an unsalted digest, a consent-unit identifier **or a content-derived object identifier**. *(restated 2026-09-19)* The refusal covers the manifest writer *(extended 2026-09-19, §18.8)*: a `class = MANIFEST` parcel containing an unsalted digest of plaintext is refused at write, and the manifest's whole-file digest is `HMAC(K_obj, …)` over the canonical file bytes under the file's own key, never an unsalted hash.
 - ~~[ ] The `dedup` table is partitioned by rdom.~~ **RETIRED 2026-09-19** — there is no `dedup` table (`eval/results/ckpt_dedup_results.json`) and no `rdom`.
@@ -1565,10 +1566,27 @@ Nothing requires a chunk to have a name.
 [ "GFSX" | ehdr_len-FIXED ]                                             cleartext preamble (D-2; ver, key_epoch sealed in the fragment trailer, §7.1)
 [ GCM(K_meta, iv, aad = lineage|xid|"h")        -- iv derivation OPEN, §18.7 M3
     { n, group_count, group_extents[] }         ]                       navigable index only
-[ per object, GCM(K_obj, …) { offs[], lens[], obj_id } ]                row-group, per D-1
+[ per object, GCM(K_obj, …) { offs[], lens[], obj_id } ]                row-group, per D-1; fixed slot S, constant extent (M5)
 [ per chunk i: GCM(K_obj[i], iv_base+1+i, aad = lineage|xid|i) bytes ]  PER-CHUNK AEAD, unchanged
 xid = HMAC(K_mac, idempotency_key ‖ xorb_seq)                           16 B, per §12.1 truncation
 ```
+
+**The group-extent padding rule (D-1; §18.7 M5, blocking).** Row-groups are written into **fixed
+slots**: slot *g* begins `g·S` bytes past the end of the sealed header and ends at `(g+1)·S`,
+where `S` is the length of a maximally populated row-group — one `{ offs, lens }` row per chunk
+the xorb can hold, plus `obj_id` — a federation-wide constant fixed by xorb geometry alone, never
+by lineage class (§18.9 #22). `group_extents[]` has the fixed capacity of one entry per chunk the
+xorb can hold, `ABSENT` beyond `group_count`, so the sealed block's length is a constant (D-2,
+§18.9 #11), and every populated entry is the constant `S`: it carries no per-object bits,
+`group_count` is a per-xorb occupancy count and not a length, and neither is a function of any
+object's true length. A slot's tail beyond the row-group's true length is padded **inside** that
+group's `GCM(K_obj, …)` record, so the whole slot authenticates for its holder and the pad is
+indistinguishable from populated rows to anyone without the group's key. The true row-group
+length is recoverable only from the record count inside the row-group under `K_obj`; a reader
+navigates by slot position and recovers `lens[]` by decrypting — the navigation the index exists
+to provide. **No quantum smaller than `S` conforms:** extents left free to vary with content
+re-derive, offset by offset, the exact-object-size channel M5 exists to close. Conformance is the
+M5 round-trip test (§17 D-1).
 
 **The door was framed too narrowly and the wider question is the one that must be answered.** It is
 not *should `sid` exist*; it is **may any WORM-resident identifier be a function of plaintext**.
@@ -1645,13 +1663,18 @@ per-chunk GCM tag under `K_obj` — four independent authentications, none of wh
 | **The catalogue** | Unchanged: everything but content keys (§12.6). The residency map is a catalogue artefact and dies with the catalogue's destroy path. |
 | **Every `K_mac` / `K_meta` holder for thirty years** | **Removed.** Under the status quo: a keyed plaintext-equality oracle at 64 KiB granularity via `sids[n]`, and at ~64 MiB granularity via `xid`, both under keys that no withdrawal destroys, readable by *authorised readers* rather than only by adversaries. After this decision no plaintext-equality test survives anywhere in the data plane. |
 
-**Still open and not claimed as closed:** the metadata plane. `cid = HMAC(K_mid, canonical body)` and
-`vid = HMAC(K_mid, canonical(VersionRoot))` are content-derived under `K_mid = HKDF(K_L, "mid")`,
-which survives every shred, and cnodes reach WORM as `class = MANIFEST` parcels (§7.3). Cnode bodies
-carry `rel`, which §12.2 D-3 states is often MRN-derived — a confirmation oracle whose inputs are
-*guessable*, which is a worse class than one requiring possession of the bytes. §18.8's write-path
-refusal states what no cartridge may carry until the metadata-plane resolution lands, without
-foreclosing either resolution.
+**Resolved 2026-12-12 for the metadata plane, by D-3's fix carried one plane up — not by the `sid`
+sweep.** `cid = HMAC(K_mid, canonical body)` and `vid = HMAC(K_mid, canonical(VersionRoot))` are
+functions of the canonical body under `K_mid = HKDF(K_L, "mid")`, which survives every shred, and
+cnodes reach WORM as `class = MANIFEST` parcels (§7.3). The violation the key-lifetime lint names
+is `rel`, which §12.2 D-3 states is often MRN-derived — a confirmation oracle whose inputs are
+*guessable*, a worse class than one requiring possession of the bytes. **Before any cnode body is
+canonically hashed into `cid`/`vid` and written as a `class = MANIFEST` parcel, every
+identifier-bearing field in it — `rel` first, per §12.2 D-3's invariant — is sealed under the
+file's own key `K_obj`**, so the ids' inputs are reconstructable only under a key that a
+withdrawal destroys; the ids are no longer functions of plaintext under any key a shred leaves
+alive. The constructions, the key hierarchy, the id widths and `vid`'s recompute consumer are
+unchanged; what a shred removes is the oracle, nothing else. §18.8 carries the enforcement.
 
 ### 18.6 Recovery cost if each decision is wrong, by class
 
@@ -1708,9 +1731,12 @@ Checkable statements. A commissioning gate, not a wish list.
    with no key required; this is the check that it did not happen.
 5. **[M5] No field under `K_meta` is a function of any object's true length.** Per D-1 the chunk table
    is sharded by object with row-groups under `K_obj`; `lens[n]` sums to the exact object size and
-   per-group offsets are invertible to the same quantity, so **group extents must be padded to a
-   fixed quantum** and the padding rule must be stated and tested. Removing `sid` narrows D-1 from an
-   equality oracle to a size fingerprint; it does not retire it, and D-1's mitigation remains blocking.
+   per-group offsets are invertible to the same quantity, so **group extents are padded to the fixed
+   slot constant `S` declared in §18.4** (adopted 2026-12-11; this closes ledger #25) and the rule is
+   verified here: the `K_meta`-sealed navigable index of an xorb holding ≥ 2 objects of differing
+   true lengths must show every populated extent equal to `S` and no other field that separates them
+   (§17 D-1 round-trip). Removing `sid` narrows D-1 from an equality oracle to a size fingerprint;
+   it does not retire it, and D-1's mitigation remains blocking.
 6. **[M6] A differential disclosure test is run against the commissioning cartridge before the first
    production write.** One team receives only §13.2's declared residual channels; a second receives
    the residual plus the proposed sealed structures, over a real packed volume with known ground
@@ -1759,15 +1785,17 @@ average over targets distributed along the tape and must not be used here.
 
 **Owed, and recorded rather than decided:**
 
-- **The metadata plane's content-derived identifiers.** `cid` and `vid` are the same defect as `sid`
-  one layer up, under a shred-surviving key, and `vid` has a live recompute consumer
-  (*"recomputed, not trusted"*) that `sid` never had, so the sweep that kills `sid` must not be
-  applied to it blindly. **No cartridge may carry a `class = MANIFEST` parcel unless no field in it,
-  cleartext or sealed under `K_meta` or `K_mid`, is a function of plaintext** — enforced as a
-  write-path refusal, per §12.2 D-3's existing invariant extended to the metadata plane and scoped to
-  every cartridge: §13.1's third clause and §17's lint already bind every identifier written to WORM,
-  and §18.6's asymmetry makes a violating field on any later cartridge as unrecoverable as on the
-  first. That rule forecloses neither resolution.
+- **The metadata plane's content-derived identifiers — RESOLVED 2026-12-12 (§18.5), by D-3's fix,
+  not by the `sid` sweep.** `cid` and `vid` keep their keyed construction and `vid` keeps its live
+  recompute consumer (*"recomputed, not trusted"*); what changes is the **canonical input**: every
+  identifier-bearing field of a cnode body, `rel` first, is sealed under the file's own key before
+  the body is hashed and written as a `class = MANIFEST` parcel, so a withdrawal destroys the only
+  key that reconstructs the ids' inputs. **No cartridge may carry a `class = MANIFEST` parcel unless
+  no field in it, cleartext or sealed under `K_meta` or `K_mid`, is a function of plaintext under
+  any key a withdrawal leaves alive** — enforced as a write-path refusal, per §12.2 D-3's existing
+  invariant extended to the metadata plane and scoped to every cartridge: §13.1's third clause and
+  §17's lint already bind every identifier written to WORM, and §18.6's asymmetry makes a violating
+  field on any later cartridge as unrecoverable as on the first.
 - ~~**The manifest whole-file `sha256`** is an *unsalted* plaintext digest and therefore a **keyless**
   oracle strictly stronger than `sid` — one guess confirms a whole file. §12.2 D-3 already forbids it
   and nobody applied D-3 to the manifest.~~ **APPLIED 2026-09-19.** D-3 now covers the manifest writer: the manifest's whole-file digest is
@@ -1810,7 +1838,7 @@ listed here with its disposition. **RESOLVED** means the decision above makes it
 |---|---|---|---|
 | 1 | A run-encoded ordinal set is cheap only if ordinals are pack-ordered, which permanently encodes packing affinity across cartridges — so the cost optimisation and the safety claim were mutually exclusive | FATAL | **RESOLVED.** No set, no encoding, no ordering. The vector is positional and ordinals are a permutation, so compactness and unlinkability stop being opposed (§18.3) |
 | 2 | Binding the ordinal→object map under `K_obj` is forbidden by §11.1 rule 4's custody-first acknowledgement ordering — the key dies before the journal is written, so the ordinals can never be enumerated into it | FATAL | **RESOLVED.** The map is an erasable catalogue artefact; the shred destroys its identity field and sets its state. Neither write blocks acknowledgement (§18.3) |
-| 3 | "No plaintext-equality test survives anywhere on media" was false: `stripe_id`, the cnode `cid` and the `vid` are plaintext-derived on WORM under `K_L`-derived keys that survive every shred, and none was examined | FATAL | **RESOLVED for the data plane** by the key-lifetime lint (§13.1 third clause, §17). **RECORDED for the metadata plane** with a non-foreclosing write-path refusal binding every cartridge and an explicit `stripe_id` conformance line (§16 item 14, §18.8) |
+| 3 | "No plaintext-equality test survives anywhere on media" was false: `stripe_id`, the cnode `cid` and the `vid` are plaintext-derived on WORM under `K_L`-derived keys that survive every shred, and none was examined | FATAL | **RESOLVED** — for the data plane by the key-lifetime lint (§13.1 third clause, §17); for the metadata plane by §12.2 D-3's sealing fix applied to cnode canonicalisation (§18.5: identifier-bearing fields sealed under the file's own key before `cid`/`vid` are computed and bodies written as MANIFEST parcels; ids' construction unchanged), plus an explicit `stripe_id` conformance line (§16 item 14, §18.8) |
 | 4 | The 96-bit parcel-**dead** bitmap cannot be written: deadness does not exist at seal, and WORM refuses overwrite, so the field is all-zero for its life or requires a mount per cartridge per withdrawal — destroying §11.1's zero-mount forget | FATAL | **RESOLVED.** We write **residency**, which is static and fully known at seal, never deadness. The join to the journal happens at rebuild, which is what §7.1 always specified (§18.3) |
 | 5 | A pack-cohort ordinal requires contiguous placement, which is the cohorting §8.4 rule 2 forbids by name on exactly this disclosure ground; and the proposed `n_runs ≤ 16` seal-time refusal could only be satisfied by adopting the forbidden layout | FATAL | **RESOLVED.** No contiguity requirement and no third naming layer. `res_ords` is positional and indifferent to interleaving |
 | 6 | A seal-time refusal fires after ~103 GB is irreversibly on WORM (§11.4's `abandon()` path), so it is a rule for destroying media, not a bound | FATAL | **RESOLVED.** The structure is fixed-length and cannot overflow; no seal-time refusal exists |
@@ -1832,7 +1860,7 @@ listed here with its disposition. **RESOLVED** means the decision above makes it
 | 22 | A per-class padding quantum is itself a keyless per-volume class fingerprint — the same defect moved, not closed | SERIOUS | **RESOLVED.** One federation-wide constant fixed by geometry; there is no per-class quantum to leak |
 | 23 | The recoverability argument was made on the cost axis and applied to a disclosure door; the minimum-commitment option was never priced | SERIOUS | **RESOLVED.** The adopted option *is* the minimum commitment that discharges §7.3, and §18.6 prices every branch by recovery class |
 | 24 | "Self-checking rebuild" is a full-sweep-only property, unavailable on the 12.63 MB index path on any derivation, so it should be priced on neither side of Door 2 | SERIOUS | **RESOLVED.** Struck from both sides; the four checks that *are* exercisable are named (§18.4) |
-| 25 | Exact object size survives under `K_meta` via `sum(lens[n])` and via invertible group offsets, so removing `sid` narrows D-1 rather than closing it | SERIOUS | **RECORDED as blocking.** Fixed-quantum group extents required (§12.2, §18.7 M5, §17 D-1) |
+| 25 | Exact object size survives under `K_meta` via `sum(lens[n])` and via invertible group offsets, so removing `sid` narrows D-1 rather than closing it | SERIOUS | **RESOLVED.** The fixed-slot rule is stated in §18.4 (2026-12-11): every row-group occupies one fixed slot of constant extent `S`, so no extent or offset difference under `K_meta` is a function of any object's true length and the exact sizes survive only inside the row-group under `K_obj`. §18.7 M5 remains the blocking verification gate (§17 D-1 round-trip) |
 | 26 | Random `xid` loses write idempotency; a retried 64 MiB write double-writes onto media that cannot be reclaimed | SERIOUS | **RESOLVED.** The derivation is deterministic under retry by construction (§18.4) |
 | 27 | Object granularity converts §13.2's declared residual into an object-arrival census, and cardinality as a channel was never considered | SERIOUS | **RESOLVED.** Sparse permuted ordinals delete both the census (`max(ordinal)` is uniform) and the arrival order (§18.3, §18.5) |
 | 28 | The MANIFEST tier is WORM too, so "minimum on media, rich in fabric" relocates a permanent copy rather than removing one — and multiplies it by three | SERIOUS | **RESOLVED by not relying on it**: `res_ords` is self-contained on the volume; the manifest copy is the §7.4 redundancy it always was, with its cost corrected |
