@@ -681,10 +681,14 @@ that shape this instance are the federation plan's rejection of global convergen
   manifest and *not* derived from content or position.
 - **Ciphertext** `AES-256-GCM(K_L, iv, aad = lineage_id, stripe)`. Order and position integrity move
   to the manifest, which is hashed and quorum-committed; the reader also verifies the whole-file
-  `sha256` the manifest already carries.
+  `file_mac` the manifest already carries, keyed under the file's own key — the unsalted `sha256`
+  is deleted per D-3 (SPECIFICATION.md §12.2: no unsalted plaintext digest exists anywhere).
 - **Fragment id** `H(sid ‖ i)` — version-independent, so v2 references v1's fragments by the same
   name on the same holders. Fragments of a shared stripe are bit-identical across versions.
-- **Manifest** `{ format, k, m, block_size, key_id, sha256, [sid…] }`; **version id = hash of the
+- **Manifest** `{ format, k, m, block_size, key_id, file_mac, [sid…] }`, `file_mac = HMAC(K_obj, file)`
+  keyed under the file's own object key — a key `redaction.shred` destroys, so the digest cannot
+  outlive the erasure it documents (D-3; the manifest-writer refusal is armed, SPECIFICATION.md
+  §12.2, §18.8); **version id = hash of the
   manifest**. A dataset version is a tree `rel → file manifest id`.
 
 **Protocol**
@@ -1569,7 +1573,7 @@ same `(lineage, v, selector)` with different roots and no consumer could detect 
         // 2026-09-19: was `race k of n`. Racing is retired on any mount-class tier
         // (SPECIFICATION.md 8.5); the identical string in ENTAIL-AGENT-NATIVE-FS.md 14.9 Tier 1
         // carries the same correction.
-        -> per-chunk GCM verify -> whole-file sha256 verify -> leaf commitment verify
+        -> per-chunk GCM verify -> whole-file file_mac verify -> leaf commitment verify
     verifyextract(dir, cert)           -> per-file leaves + recomputed root_pub vs the citation
 
 Nothing in that path needs the index to still hold the version: the cert names `v` and `vid`, the
@@ -2064,7 +2068,7 @@ and encrypt 24,232 MB/s × 14; fragment push peak 577 MB/s; control-plane RPC p9
     survives every shred, giving every authorised reader of that lineage a thirty-year
     membership-confirmation oracle against subjects who already withdrew. With dedup gone the oracle
     is paid for and buys nothing. Integrity does not need it — per-chunk AEAD, `leaf_root` and the
-    whole-file `sha256` cover that. But `xid = HMAC(K_mac, sid_0 ‖ … ‖ sid_{n-1})` consumes it, and
+    whole-file `file_mac` (keyed under the file's own `K_obj`) cover that. But `xid = HMAC(K_mac, sid_0 ‖ … ‖ sid_{n-1})` consumes it, and
     changing it is WORM-permanent. **It must be decided deliberately before the first cartridge.**
 14. **No component enforces retention any more.** The three-layer pin defence (GC rootship, Object
     Lock, WORM media) loses its middle layer: `SPECIFICATION.md` §9.3 demotes S3 to a consumer-side
