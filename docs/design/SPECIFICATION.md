@@ -759,7 +759,7 @@ returned at admission, before a single mount is scheduled. A redacted leaf owes 
 **The locus never receives an object content key.** *(2026-09-19: was "never receives `K_rdom`"; `K_rdom` retired by `eval/results/ckpt_dedup_results.json`. The rule is unchanged in substance.)* A key agent, at the locus but outside the sandbox, holds the keys for the jobs currently in flight and issues short-TTL derived chunk keys. Two rules make it load-bearing:
 
 - it **refuses to issue once it observes `shred_epoch ≥ S`**;
-- it **fails closed on staleness** — unable to renew the watermark within the TTL, it stops issuing unprompted.
+- it **fails closed on staleness** — it issues only while it holds a `shred_epoch` watermark no older than the TTL, carried on the mint and lease responses it already performs, and stops issuing unprompted once a TTL passes without one; there is no standing per-locus renewal lookup.
 
 Without the second, a partitioned locus keeps decrypting after a shred and the purge SLO is unbounded in exactly the failure it exists to cover. This fabric's own measurements record ~20 s failover reconnects and up to ~44 s for all agents to return after a global restart, so the partition case is routine, not exotic.
 
