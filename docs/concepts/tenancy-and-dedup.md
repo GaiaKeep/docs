@@ -67,7 +67,7 @@ counter discipline (`SegmentCipher`).
 | Chunker (fixed per domain) | content-defined, blocks of at least 1 MiB (owner 2026-09-26), with audited format adapters for DICOM, NIfTI and TIFF; keyed to the tenant for sealed tenants |
 | On withdrawal of referenced data | `PIN` for public data, `COPY` for cross-tenant grants, `BREAK` on request |
 | Sealed tenant reading public data | copy only (can be opted into reference) |
-| Withdrawal-sensitive tenants (consent-governed clinical data) | NONE or COLLECTION only |
+| Withdrawal-sensitive tenants (consent-governed clinical data) | NONE only |
 | Changing a collection's mode | a publish action that re-encrypts into a new collection; never a relabel |
 
 ## Forgetting
@@ -78,8 +78,8 @@ counter discipline (`SegmentCipher`).
 | COLLECTION / GROUP | remove its references; blocks reaching **zero references** are reclaimed | destroy the domain key; instant |
 | GLOBAL | remove references; unreferenced, unpinned blocks are reclaimed | not applicable |
 
-Withdrawal-sensitive tenants are restricted to NONE and COLLECTION by default, so no other collection
-can ever hold a reference to their blocks.
+Withdrawal-sensitive tenants are restricted to NONE by default, and a NONE domain issues no grants,
+so no other collection can ever hold a reference to their blocks.
 
 ## What this reverses
 

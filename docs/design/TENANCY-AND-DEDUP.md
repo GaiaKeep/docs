@@ -193,8 +193,9 @@ Each grant states its term, chosen at issue:
 A block that is still referenced by someone else survives one object's deletion. For content that is
 genuinely identical this is correct, not a leak: the surviving reference holds the same bytes.
 **Tenants with `withdrawal_sensitive: true`** (consent-governed clinical data, by default) may only
-use NONE or COLLECTION, so no other collection can hold a reference to their blocks. This is the
-default resolution; the owner can widen it per tenant.
+use NONE, the one mode whose per-object keys give cryptographic erasure per file (LIFECYCLE.md,
+Guarantees by mode), and a NONE domain issues no grants, so no other collection can hold a reference
+to their blocks. This is the default resolution; the owner can widen it per tenant.
 
 Reference counts are part of the index's replicated state. They are updated in the same quorum
 commit as the version that adds or drops a reference.
@@ -287,7 +288,7 @@ deduplicate.
 |---|---|---|
 | Mode for a new collection | COLLECTION | collection creation |
 | Mode for a new collection in a sealed tenant | COLLECTION | tenant policy |
-| Mode for a withdrawal-sensitive tenant | NONE or COLLECTION only | tenant policy |
+| Mode for a withdrawal-sensitive tenant | NONE only | tenant policy |
 | `hash_alg` | SHA-384 | domain creation |
 | Chunker | `cdc`; `keyed-cdc` in sealed tenants; `fixed` for NONE | domain creation |
 | Grant `on_withdrawal` | `PIN` for GLOBAL, `COPY` for cross-tenant | grant issue |
