@@ -24,10 +24,13 @@ to see what the agents' storage is doing.
 
 The dashboard serves on `127.0.0.1:28900` on a login node of the HPC cluster, run by a supervisor that restarts it
 if it exits. It answers only loopback `Host` headers and sends no CORS header, so a hostile web page in your browser
-cannot read tenant data through it — the only way in is an ssh tunnel:
+cannot read tenant data through it. Its access control is the dashboard token: every page and API request must
+present it, and the supervisor holds it in a 0600 file on the host — so another user of the shared login node,
+though the port answers loopback, is answered 401 without it. The ssh tunnel is the only network path in; the token
+is what keeps the rest of the node out:
 
 ```bash
-ssh -N -L 28900:127.0.0.1:28900 <account>@<cluster login host>   # then open http://localhost:28900/
+ssh -N -L 28900:127.0.0.1:28900 <account>@<cluster login host>   # then open http://localhost:28900/?token=<the dashboard token> once
 ```
 
 The browser never talks to the core: it talks to the dashboard server, which holds one signed client per operator
